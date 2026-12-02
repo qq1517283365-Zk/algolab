@@ -1,0 +1,2008 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AlgoLab · 终端算法可视化实验室 | 梁国豪 · 古添威</title>
+<meta name="description" content="数据结构课程设计：纯 C 实现的终端迷宫算法可视化实验室。四种搜索算法同屏对比，4887 行单文件，零第三方依赖。湛江科技学院 计算机工程学院。">
+<meta name="theme-color" content="#05070c">
+<style>
+/* ==================================================================
+   0. 变量与基础
+   ================================================================== */
+:root{
+  --bg:#05070c;
+  --bg-soft:#080c14;
+  --panel:#0b1018;
+  --panel-2:#0e141f;
+  --line:rgba(122,176,255,.13);
+  --line-strong:rgba(122,176,255,.26);
+  --fg:#eef2fd;
+  --fg-dim:#a6b5d0;
+  --fg-mute:#6b7a96;
+  --cyan:#38e1ff;
+  --violet:#a78bfa;
+  --magenta:#f472d0;
+  --green:#34d399;
+  --amber:#fbbf24;
+  --rose:#fb7185;
+  --blue:#60a5fa;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC","Hiragino Sans GB","Source Han Sans SC","Noto Sans CJK SC",sans-serif;
+  /* 代码字体：英文用等宽，中文回落到雅黑，注释才不会糊成一团宋体 */
+  --mono:"JetBrains Mono","Cascadia Code","Fira Code","SF Mono",Consolas,"Microsoft YaHei","PingFang SC",monospace;
+  --wrap:1160px;
+  --ease:cubic-bezier(.22,.61,.36,1);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--fg);
+  font-family:var(--sans);
+  font-size:17.5px;
+  line-height:1.8;
+  -webkit-font-smoothing:antialiased;
+  overflow-x:hidden;
+}
+a{color:inherit;text-decoration:none}
+img,video{display:block;max-width:100%}
+::selection{background:rgba(56,225,255,.3);color:#fff}
+code{font-family:var(--mono)}
+
+/* 背景层：极暗的径向光斑 + 数字雨画布 */
+.bg-glow{
+  position:fixed; inset:0; z-index:0; pointer-events:none;
+  background:
+    radial-gradient(760px 520px at 18% -8%, rgba(56,225,255,.14), transparent 70%),
+    radial-gradient(700px 480px at 88% 4%, rgba(139,92,246,.14), transparent 70%),
+    radial-gradient(900px 700px at 50% 108%, rgba(244,114,208,.09), transparent 72%);
+}
+#rain{position:fixed; inset:0; z-index:0; pointer-events:none; opacity:.5}
+
+/* 鼠标跟随光晕：答辩投影上很有存在感，但必须 pointer-events:none */
+.cursor-glow{
+  position:fixed; left:0; top:0; width:560px; height:560px; z-index:2;
+  border-radius:50%; pointer-events:none; opacity:0;
+  transform:translate(-50%,-50%);
+  background:radial-gradient(circle,rgba(56,225,255,.10),rgba(167,139,250,.06) 42%,transparent 68%);
+  mix-blend-mode:screen;
+  transition:opacity .5s var(--ease);
+  will-change:transform;
+}
+body.pointer-on .cursor-glow{opacity:1}
+
+/* ==================================================================
+   1. 进度条 / 导航
+   ================================================================== */
+#progress{
+  position:fixed; top:0; left:0; height:2px; width:0; z-index:60;
+  background:linear-gradient(90deg,var(--cyan),var(--violet),var(--magenta));
+  box-shadow:0 0 14px rgba(56,225,255,.7);
+  transition:width .08s linear;
+}
+nav{
+  position:fixed; top:0; left:0; right:0; z-index:50;
+  display:flex; align-items:center; justify-content:space-between;
+  gap:24px; padding:15px clamp(18px,4vw,46px);
+  border-bottom:1px solid transparent;
+  transition:background .3s var(--ease),border-color .3s var(--ease),padding .3s var(--ease);
+}
+nav.solid{
+  background:rgba(5,7,12,.84);
+  backdrop-filter:blur(14px) saturate(140%);
+  -webkit-backdrop-filter:blur(14px) saturate(140%);
+  border-bottom-color:var(--line);
+  padding-top:11px; padding-bottom:11px;
+}
+.brand{display:flex; align-items:center; gap:10px; font-weight:700; letter-spacing:.04em}
+.brand i{
+  width:9px; height:9px; border-radius:2px; transform:rotate(45deg);
+  background:linear-gradient(135deg,var(--cyan),var(--magenta));
+  box-shadow:0 0 12px rgba(56,225,255,.8);
+}
+.brand span{font-family:var(--mono); font-size:16px}
+.nav-links{display:flex; gap:4px; flex-wrap:wrap}
+.nav-links a{
+  position:relative; padding:7px 12px; border-radius:8px;
+  font-size:14.5px; color:var(--fg-dim);
+  transition:color .2s,background .2s;
+}
+.nav-links a:hover{color:var(--fg); background:rgba(122,176,255,.08)}
+.nav-links a.on{color:var(--cyan)}
+.nav-links a.on::after{
+  content:""; position:absolute; left:12px; right:12px; bottom:2px; height:1px;
+  background:linear-gradient(90deg,var(--cyan),transparent);
+}
+
+/* ==================================================================
+   2. Hero
+   ================================================================== */
+.hero{
+  position:relative; z-index:1;
+  min-height:100vh; min-height:100svh;
+  display:flex; align-items:center; justify-content:center;
+  padding:104px clamp(18px,4vw,46px) 64px;
+  text-align:center;
+}
+.hero-inner{width:100%; max-width:1000px; will-change:transform,opacity}
+.kicker{
+  display:inline-flex; align-items:center; gap:9px;
+  padding:7px 16px; border-radius:999px;
+  border:1px solid var(--line-strong);
+  background:rgba(122,176,255,.05);
+  font-size:13px; letter-spacing:.1em; color:var(--fg-dim);
+  text-transform:uppercase;
+}
+.kicker b{color:var(--cyan); font-weight:600}
+
+/* 标题：line-height 不能再压到 .95，否则 g 的下缘会顶到副标题上 */
+h1.title{
+  margin:22px 0 0;
+  padding:.04em 0 .02em;
+  font-size:clamp(56px,13vw,138px);
+  font-weight:800; letter-spacing:-.045em; line-height:1.2;
+  background:linear-gradient(100deg,#fff 6%,#c6ecff 30%,var(--cyan) 50%,var(--violet) 72%,var(--magenta) 94%);
+  background-size:150% 100%;
+  background-position:50% 50%;
+  -webkit-background-clip:text; background-clip:text; color:transparent;
+  filter:drop-shadow(0 12px 46px rgba(56,225,255,.22));
+  transition:background-position .35s ease-out;
+}
+.sub{
+  margin:32px auto 0; max-width:720px; min-height:3.6em;
+  font-size:clamp(15px,1.7vw,18.5px); color:var(--fg-dim);
+  font-family:var(--mono); line-height:1.75;
+}
+.sub .caret{
+  display:inline-block; width:8px; height:1.05em; margin-left:2px;
+  background:var(--cyan); vertical-align:-.16em;
+  animation:blink 1.05s steps(1) infinite;
+}
+@keyframes blink{50%{opacity:0}}
+
+.stats{
+  display:grid; grid-template-columns:repeat(4,1fr);
+  gap:1px; margin:44px auto 0; max-width:800px;
+  border:1px solid var(--line); border-radius:15px; overflow:hidden;
+  background:var(--line);
+}
+/* 四张卡依次上浮，比整块一起冒出来有节奏；父级 .stats 的 reveal 负责
+   让整条淡入，这里只管每张卡自己的起始位移 */
+.stat{
+  background:rgba(8,12,20,.72); padding:20px 10px; position:relative;
+  opacity:0; transform:translateY(16px);
+  transition:background .3s, opacity .62s var(--ease), transform .62s var(--ease);
+}
+.stats.in .stat{opacity:1; transform:none}
+.stats.in .stat:nth-child(1){transition-delay:.05s}
+.stats.in .stat:nth-child(2){transition-delay:.14s}
+.stats.in .stat:nth-child(3){transition-delay:.23s}
+.stats.in .stat:nth-child(4){transition-delay:.32s}
+.stat:hover{background:rgba(14,22,36,.9)}
+.stat:nth-child(1){--c1:#38e1ff; --c2:#a78bfa}
+.stat:nth-child(2){--c1:#a78bfa; --c2:#f472d0}
+.stat:nth-child(3){--c1:#f472d0; --c2:#38e1ff}
+.stat:nth-child(4){--c1:#34d399; --c2:#38e1ff}
+
+/* 数字用渐变文字 + 无限流光。
+   渐变在背景图里画了两遍（0→50% 一个周期，50→100% 重复一遍），
+   background-size:200% 时 position 走完 0→100% 正好位移一个周期，
+   循环处首尾同色，所以看不到跳帧 —— 只写一遍渐变、position 硬填
+   200% 的那种，每次循环都会"咔"地闪一下。 */
+.stat b{
+  display:block; font-family:var(--mono); font-size:clamp(24px,3.3vw,32px);
+  font-weight:700; letter-spacing:-.02em;
+  background-image:linear-gradient(100deg,
+    var(--c1) 0%, #fff 10%, var(--c2) 26%, var(--c1) 50%,
+    #fff 60%, var(--c2) 76%, var(--c1) 100%);
+  background-size:200% 100%;
+  background-position:0% 50%;
+  -webkit-background-clip:text; background-clip:text;
+  -webkit-text-fill-color:transparent; color:transparent;
+  animation:statFlow 7s linear infinite;
+  transition:transform .35s var(--ease);
+}
+.stat:nth-child(1) b{animation-delay:0s}
+.stat:nth-child(2) b{animation-delay:-1.75s}
+.stat:nth-child(3) b{animation-delay:-3.5s}
+.stat:nth-child(4) b{animation-delay:-5.25s}
+@keyframes statFlow{from{background-position:0% 50%}to{background-position:100% 50%}}
+/* 计数过程中压暗：数字在"找位置"，落定瞬间过曝一下再回正 */
+.stat b.counting{filter:saturate(.35) brightness(.62)}
+.stat b.pop{animation:statFlow 7s linear infinite, statPop .62s var(--ease)}
+@keyframes statPop{0%{filter:brightness(2.6) saturate(1.6)}100%{filter:brightness(1) saturate(1)}}
+.stat:hover b{transform:scale(1.07); animation-duration:1.5s}
+.stat span{
+  font-size:13px; color:var(--fg-mute); letter-spacing:.05em;
+  transition:color .3s, letter-spacing .3s;
+}
+.stat:hover span{color:var(--fg-dim); letter-spacing:.1em}
+
+.hero-people{
+  display:flex; justify-content:center; gap:15px; flex-wrap:wrap; margin-top:36px;
+}
+.chip{
+  display:flex; align-items:center; gap:12px;
+  padding:10px 19px 10px 10px; border-radius:999px;
+  border:1px solid var(--line); background:rgba(11,16,24,.8);
+  transition:border-color .25s,transform .25s var(--ease);
+}
+.chip:hover{border-color:var(--line-strong); transform:translateY(-3px)}
+.chip .av{
+  width:37px; height:37px; border-radius:50%; display:grid; place-items:center;
+  font-family:var(--mono); font-weight:700; font-size:15px; color:#05070c;
+}
+.chip:nth-child(1) .av{background:linear-gradient(135deg,var(--cyan),#4f8cff)}
+.chip:nth-child(2) .av{background:linear-gradient(135deg,var(--magenta),var(--violet))}
+.chip .nm{font-size:15px; font-weight:600; text-align:left; line-height:1.35}
+.chip .rl{font-size:12.5px; color:var(--fg-mute); font-weight:400}
+
+.scroll-hint{
+  display:inline-flex; flex-direction:column; align-items:center; gap:8px;
+  margin-top:50px; font-size:12px; letter-spacing:.18em; color:var(--fg-mute);
+}
+.scroll-hint i{
+  width:1px; height:44px;
+  background:linear-gradient(180deg,var(--cyan),transparent);
+  animation:drop 2.1s var(--ease) infinite;
+  transform-origin:top;
+}
+@keyframes drop{0%{transform:scaleY(0);opacity:0}40%{transform:scaleY(1);opacity:1}100%{transform:scaleY(1);opacity:0}}
+
+/* ==================================================================
+   3. 通用 section —— 每段一个强调色
+   ================================================================== */
+main{position:relative; z-index:1}
+section{
+  --ac:var(--cyan);
+  /* 固定导航高约 60px，锚点跳转后标题会被挡住，留出顶部空间 */
+  scroll-margin-top:84px;
+  max-width:var(--wrap); margin:0 auto;
+  padding:clamp(62px,8vw,104px) clamp(18px,4vw,32px);
+}
+#team{--ac:#38e1ff}
+#split{--ac:#a78bfa}
+#code{--ac:#f472d0}
+#demo{--ac:#34d399}
+#compare{--ac:#fbbf24}
+#tech{--ac:#60a5fa}
+
+.sec-head{margin-bottom:46px; max-width:780px}
+.sec-idx{
+  display:flex; align-items:center; gap:12px;
+  font-family:var(--mono); font-size:13px; letter-spacing:.16em;
+  color:var(--ac); margin-bottom:15px;
+}
+.sec-idx::after{
+  content:""; flex:1; height:1px; max-width:88px;
+  background:linear-gradient(90deg,var(--ac),transparent);
+}
+h2{
+  display:inline-block;
+  margin:0; font-size:clamp(28px,3.8vw,42px); font-weight:700;
+  letter-spacing:-.02em; line-height:1.32; padding-bottom:.04em;
+  color:#fff;
+}
+/*
+ * 标题逐字入场。
+ *
+ * 原来想沿用 background-clip:text 的整段渐变，但拆字后每个 span 都要
+ * 自己带一份渐变，一旦 transform 建了独立图层，裁剪就会失效、字直接
+ * 消失（hero 的 Lab 那回就栽过）。这里改成每个字一个纯色，颜色由 JS
+ * 在 #fff 与本节强调色之间插值 —— 40px 的字逐个过渡，肉眼看和渐变
+ * 没区别，但没有 clip，永远不会消失。
+ */
+h2 .ch{display:inline-block; opacity:0; transform:translateY(.42em)}
+.sec-head.in h2 .ch{
+  opacity:1; transform:none;
+  transition:opacity .56s var(--ease), transform .56s var(--ease);
+  transition-delay:calc(var(--i,0) * 38ms);
+}
+.sec-desc{margin:15px 0 0; color:var(--fg-dim); font-size:17px}
+
+/* 滚动进场 */
+.reveal{opacity:0; transform:translateY(30px); transition:opacity .85s var(--ease),transform .85s var(--ease)}
+.reveal.in{opacity:1; transform:none}
+.reveal[data-d="1"]{transition-delay:.09s}
+.reveal[data-d="2"]{transition-delay:.18s}
+.reveal[data-d="3"]{transition-delay:.27s}
+.reveal[data-d="4"]{transition-delay:.36s}
+
+/* 3D 倾斜卡片：鼠标跟随 */
+[data-tilt]{
+  transition:transform .45s var(--ease),border-color .3s,box-shadow .3s,background .3s;
+  will-change:transform;
+}
+[data-tilt]::after{
+  content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
+  background:radial-gradient(340px circle at var(--mx,50%) var(--my,0%),rgba(120,200,255,.13),transparent 62%);
+  opacity:0; transition:opacity .35s;
+}
+[data-tilt]:hover::after{opacity:1}
+
+/* ==================================================================
+   4. 简历卡
+   ================================================================== */
+.people{display:grid; grid-template-columns:1fr 1fr; gap:22px}
+.person{
+  position:relative; overflow:hidden;
+  border:1px solid var(--line); border-radius:18px;
+  background:linear-gradient(168deg,var(--panel-2),rgba(8,12,20,.9));
+  padding:28px 28px 26px;
+}
+.person::before{
+  content:""; position:absolute; inset:0 auto auto 0; height:2px; width:100%;
+  background:linear-gradient(90deg,var(--cyan),transparent 62%);
+  opacity:.65;
+}
+.person.b::before{background:linear-gradient(90deg,var(--magenta),transparent 62%)}
+.person:hover{border-color:var(--line-strong); box-shadow:0 26px 64px -32px rgba(56,225,255,.42)}
+.person.b:hover{box-shadow:0 26px 64px -32px rgba(244,114,208,.42)}
+.p-head{display:flex; align-items:center; gap:16px}
+.p-av{
+  width:60px; height:60px; border-radius:17px; display:grid; place-items:center;
+  font-family:var(--mono); font-size:24px; font-weight:700; color:#05070c;
+  flex:none; position:relative;
+}
+.person.a .p-av{background:linear-gradient(140deg,var(--cyan),#4f8cff)}
+.person.b .p-av{background:linear-gradient(140deg,var(--magenta),var(--violet))}
+.person:hover .p-av{animation:avGlow 1.6s var(--ease) infinite alternate}
+@keyframes avGlow{from{box-shadow:0 0 0 0 rgba(56,225,255,.3)}to{box-shadow:0 0 24px 4px rgba(56,225,255,.35)}}
+.p-name{font-size:22px; font-weight:700; letter-spacing:.02em}
+.p-role{font-size:13.5px; color:var(--fg-mute); font-family:var(--mono); margin-top:3px}
+.p-meta{display:flex; flex-wrap:wrap; gap:8px; margin-top:18px}
+.tag{
+  font-size:12.5px; padding:4px 10px; border-radius:6px;
+  border:1px solid var(--line); color:var(--fg-dim);
+  background:rgba(122,176,255,.04);
+  transition:border-color .2s,color .2s;
+}
+.tag:hover{border-color:var(--line-strong); color:var(--fg)}
+.tag.v{color:#c4b5fd; border-color:rgba(167,139,250,.3); background:rgba(167,139,250,.08)}
+.tag.v:hover{color:#ddd0ff}
+.person.a .tag.hi,.tag.hi{color:var(--cyan); border-color:rgba(56,225,255,.3); background:rgba(56,225,255,.08)}
+.person.b .tag.hi{color:var(--magenta); border-color:rgba(244,114,208,.3); background:rgba(244,114,208,.08)}
+.p-block{margin-top:24px}
+.p-block h4{
+  margin:0 0 12px; font-size:12px; letter-spacing:.16em;
+  color:var(--fg-mute); font-weight:600; text-transform:uppercase;
+  display:flex; align-items:center; gap:8px;
+}
+.p-block h4::before{
+  content:""; width:4px; height:4px; border-radius:50%; background:var(--cyan);
+  box-shadow:0 0 8px rgba(56,225,255,.8);
+}
+.person.b .p-block h4::before{background:var(--magenta); box-shadow:0 0 8px rgba(244,114,208,.8)}
+.ilist{list-style:none; margin:0; padding:0; display:grid; gap:10px}
+.ilist li{display:flex; gap:11px; font-size:15.5px; color:var(--fg-dim); line-height:1.72}
+.ilist li .yr{
+  flex:none; font-family:var(--mono); font-size:12.5px; color:var(--fg-mute);
+  padding-top:3px; min-width:46px;
+}
+.person.a .ilist li b{color:#8ce8ff; font-weight:600}
+.person.b .ilist li b{color:#f9a8e0; font-weight:600}
+.p-contact{
+  margin-top:24px; padding-top:19px; border-top:1px dashed var(--line);
+  display:grid; gap:7px; font-family:var(--mono); font-size:14.5px; color:var(--fg-dim);
+}
+.p-contact span{color:var(--fg-mute)}
+.p-contact a{transition:color .2s}
+.p-contact a:hover{color:var(--cyan)}
+
+/* ==================================================================
+   5. 分工
+   ================================================================== */
+.split{display:grid; grid-template-columns:1fr 1fr; gap:22px}
+.duty{
+  position:relative;
+  border:1px solid var(--line); border-radius:16px; padding:26px;
+  background:rgba(9,13,21,.7);
+}
+.duty:hover{border-color:var(--line-strong); background:rgba(12,18,28,.86)}
+.duty h4{margin:0 0 4px; font-size:17px}
+.duty .who{font-family:var(--mono); font-size:12.5px; color:var(--cyan); letter-spacing:.06em}
+.duty.b .who{color:var(--magenta)}
+.duty ul{list-style:none; margin:18px 0 0; padding:0; display:grid; gap:13px}
+.duty li{display:flex; gap:12px; font-size:15.5px; color:var(--fg-dim); line-height:1.75}
+.duty li em{
+  font-style:normal; flex:none; width:22px; height:22px; border-radius:7px;
+  display:grid; place-items:center; font-family:var(--mono); font-size:11px;
+  background:rgba(56,225,255,.1); color:var(--cyan); margin-top:3px;
+}
+.duty.b li em{background:rgba(244,114,208,.1); color:var(--magenta)}
+
+/* ==================================================================
+   6. 代码区
+   ================================================================== */
+.code-wrap{
+  display:grid; grid-template-columns:232px 1fr; gap:16px;
+  border:1px solid var(--line); border-radius:16px; overflow:hidden;
+  background:rgba(7,10,17,.82);
+  box-shadow:0 30px 80px -50px rgba(244,114,208,.4);
+}
+.code-tabs{display:flex; flex-direction:column; padding:12px; gap:5px; border-right:1px solid var(--line)}
+.code-tabs button{
+  appearance:none; text-align:left; cursor:pointer;
+  background:transparent; border:1px solid transparent; border-radius:10px;
+  padding:12px 14px; color:var(--fg-dim); font-family:inherit; font-size:15px;
+  transition:background .2s,color .2s,border-color .2s,transform .2s;
+}
+.code-tabs button span{display:block; font-family:var(--mono); font-size:12px; color:var(--fg-mute); margin-top:4px}
+.code-tabs button:hover{background:rgba(122,176,255,.06); color:var(--fg); transform:translateX(2px)}
+.code-tabs button.on{
+  background:linear-gradient(90deg,rgba(244,114,208,.16),rgba(244,114,208,.02));
+  border-color:rgba(244,114,208,.3); color:#ff9ee0;
+}
+.code-panel{min-width:0; display:flex; flex-direction:column}
+.code-bar{
+  display:flex; align-items:center; gap:10px;
+  padding:10px 15px; border-bottom:1px solid var(--line);
+  background:rgba(11,16,24,.92);
+}
+.dots{display:flex; gap:5px}
+.dots i{width:9px; height:9px; border-radius:50%; background:#2a3448}
+.dots i:nth-child(1){background:#ff5f57}
+.dots i:nth-child(2){background:#febc2e}
+.dots i:nth-child(3){background:#28c840}
+.code-bar .fname{
+  font-family:var(--mono); font-size:13px; color:var(--fg-mute);
+  flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.copy{
+  appearance:none; cursor:pointer; font-family:var(--mono); font-size:12.5px;
+  background:rgba(122,176,255,.07); border:1px solid var(--line);
+  color:var(--fg-dim); padding:5px 11px; border-radius:6px;
+  transition:.2s;
+}
+.copy:hover{color:#ff9ee0; border-color:rgba(244,114,208,.34)}
+.code-body{
+  display:grid; grid-template-columns:auto 1fr;
+  overflow:auto; max-height:min(680px,64vh);
+  font-family:var(--mono); font-size:16px; line-height:1.9;
+  scrollbar-width:thin; scrollbar-color:rgba(122,176,255,.32) transparent;
+  overscroll-behavior:contain;
+}
+.code-body::-webkit-scrollbar{width:10px; height:10px}
+.code-body::-webkit-scrollbar-track{background:rgba(122,176,255,.04)}
+.code-body::-webkit-scrollbar-thumb{
+  background:linear-gradient(180deg,rgba(244,114,208,.5),rgba(139,92,246,.5));
+  border-radius:6px; border:2px solid #080c14;
+}
+.code-body::-webkit-scrollbar-thumb:hover{background:rgba(244,114,208,.75)}
+.gutter{
+  position:sticky; left:0; z-index:2;
+  padding:16px 12px 16px 15px; text-align:right;
+  color:#4b5d7d; background:#080c14; font-size:inherit; line-height:inherit;
+  border-right:1px solid rgba(122,176,255,.08);
+  user-select:none; white-space:pre;
+}
+.code-body pre{margin:0; padding:16px 20px; overflow:visible}
+.code-body code{font-family:inherit; font-size:inherit; color:#dae5f8; white-space:pre}
+/* 换文件时内容上浮淡入、行号从左侧滑进 —— 模拟编辑器加载另一份文件 */
+#codeBody.swap{animation:codeIn .34s var(--ease)}
+#gutter.swap{animation:gutIn .34s var(--ease)}
+@keyframes codeIn{from{opacity:0; transform:translateY(7px)}to{opacity:1; transform:none}}
+@keyframes gutIn{from{opacity:0}to{opacity:1}}
+/* 对比表里的数字在滚动时压暗，落定后再亮起来 */
+td .tnum.counting{opacity:.4}
+td .tnum{font-variant-numeric:tabular-nums}
+.scroll-tip{
+  display:flex; align-items:center; justify-content:center; gap:7px;
+  padding:8px; font-size:12px; color:var(--fg-mute);
+  border-top:1px solid var(--line); background:rgba(11,16,24,.6);
+}
+.scroll-tip i{width:14px; height:18px; border:1px solid var(--fg-mute); border-radius:8px; position:relative}
+.scroll-tip i::after{
+  content:""; position:absolute; left:50%; top:3px; width:2px; height:4px; margin-left:-1px;
+  background:var(--ac); border-radius:1px; animation:wheel 1.6s var(--ease) infinite;
+}
+@keyframes wheel{0%{opacity:0;transform:translateY(0)}30%{opacity:1}100%{opacity:0;transform:translateY(7px)}}
+/* 语法着色 */
+.kw{color:#7dd3fc}
+.ty{color:#d8b4fe}
+.fn{color:#c6a6ff}
+.mem{color:#7fe3ff}
+.num{color:#ffb86b}
+.str{color:#8ee6a8}
+.com{color:#8195b3; font-style:italic}
+.pre{color:#ff9ee0}
+.mac{color:#ffcf6b}
+
+/* ==================================================================
+   7. 演示
+   ================================================================== */
+.algo-switch{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:18px}
+.algo-switch button{
+  appearance:none; cursor:pointer; font-family:inherit;
+  display:flex; align-items:baseline; gap:8px;
+  padding:9px 16px; border-radius:10px;
+  border:1px solid var(--line); background:rgba(9,13,21,.7);
+  color:var(--fg-dim); font-size:14px;
+  transition:border-color .22s,color .22s,background .22s,transform .22s;
+}
+.algo-switch button b{font-family:var(--mono); font-size:15px; font-weight:700}
+.algo-switch button span{font-size:12.5px; color:var(--fg-mute)}
+.algo-switch button:hover{transform:translateY(-2px); border-color:var(--line-strong); color:var(--fg)}
+.algo-switch button.on{
+  border-color:rgba(52,211,153,.42); color:#6ee7b7;
+  background:linear-gradient(180deg,rgba(52,211,153,.14),rgba(52,211,153,.03));
+}
+.algo-switch button.on span{color:rgba(110,231,183,.75)}
+
+.demo-grid{display:grid; grid-template-columns:1.18fr 1fr; gap:28px; align-items:start}
+.term{
+  border:1px solid var(--line-strong); border-radius:14px; overflow:hidden;
+  background:#080b11; box-shadow:0 40px 90px -40px rgba(52,211,153,.32);
+}
+.term-bar{
+  display:flex; align-items:center; gap:10px; padding:10px 15px;
+  background:linear-gradient(180deg,#131a26,#0d131d);
+  border-bottom:1px solid var(--line);
+}
+.term-bar .fname{font-family:var(--mono); font-size:12.5px; color:var(--fg-mute)}
+/* 四个 video 全部绝对定位叠在同一个框里，靠 opacity 交叉淡入：
+   切换算法时旧画面淡出、新画面淡入，不会"啪"地跳。
+   高度用 aspect-ratio 锁死（源片 980×968），否则绝对定位后容器会塌。 */
+.term .ph{position:relative; aspect-ratio:980/968; background:#05070a}
+.term .ph video{
+  position:absolute; inset:0; width:100%; height:100%;
+  opacity:0; pointer-events:none;
+  transition:opacity .3s var(--ease);
+}
+.term .ph video.on{opacity:1; z-index:2}
+.play-mask{
+  position:absolute; inset:0; display:grid; place-items:center; z-index:6;
+  background:radial-gradient(circle at center,rgba(5,7,12,.2),rgba(5,7,12,.66));
+  cursor:pointer; transition:opacity .3s;
+}
+.play-mask.hide{opacity:0; pointer-events:none}
+.play-btn{
+  width:74px; height:74px; border-radius:50%;
+  border:1px solid rgba(52,211,153,.5);
+  background:rgba(52,211,153,.13);
+  display:grid; place-items:center;
+  backdrop-filter:blur(6px);
+  box-shadow:0 0 40px rgba(52,211,153,.4);
+  transition:transform .3s var(--ease),background .3s;
+}
+.play-mask:hover .play-btn{transform:scale(1.08); background:rgba(52,211,153,.22)}
+.play-btn::after{
+  content:""; margin-left:5px;
+  border-left:19px solid #fff; border-top:12px solid transparent; border-bottom:12px solid transparent;
+}
+.steps{list-style:none; margin:0; padding:0; display:grid; gap:3px}
+.steps li{
+  display:grid; grid-template-columns:auto 1fr; gap:13px;
+  padding:13px 15px; border-radius:10px; border:1px solid transparent;
+  transition:background .3s,border-color .3s,transform .3s;
+}
+.steps li.on{background:rgba(52,211,153,.07); border-color:rgba(52,211,153,.2); transform:translateX(3px)}
+.steps .n{
+  font-family:var(--mono); font-size:12px; color:var(--fg-mute);
+  width:24px; height:24px; border-radius:50%; display:grid; place-items:center;
+  border:1px solid var(--line); margin-top:2px; flex:none;
+}
+.steps li.on .n{color:#6ee7b7; border-color:rgba(52,211,153,.5)}
+.steps h5{margin:0 0 4px; font-size:16px; font-weight:600}
+.steps p{margin:0; font-size:14.5px; color:var(--fg-mute); line-height:1.7}
+
+.algostat{
+  display:grid; grid-template-columns:repeat(3,1fr); gap:1px; margin-top:14px;
+  border:1px solid var(--line); border-radius:12px; overflow:hidden; background:var(--line);
+}
+.algostat div{background:rgba(8,12,20,.8); padding:13px 8px; text-align:center}
+.algostat b{display:block; font-family:var(--mono); font-size:20px; color:#6ee7b7}
+.algostat span{font-size:12px; color:var(--fg-mute)}
+
+/* ==================================================================
+   8. 对比
+   ================================================================== */
+.cmp{display:grid; gap:28px}
+.tbl{width:100%; border-collapse:collapse; font-size:15.5px}
+.tbl th,.tbl td{padding:13px 15px; text-align:right; border-bottom:1px solid var(--line)}
+.tbl th:first-child,.tbl td:first-child{text-align:left}
+.tbl th{
+  font-size:12.5px; letter-spacing:.06em; color:var(--fg-mute);
+  font-weight:600; border-bottom-color:var(--line-strong);
+}
+.tbl td{font-family:var(--mono); color:var(--fg-dim)}
+.tbl td:first-child{font-family:var(--sans); color:var(--fg); font-weight:600; font-size:15.5px}
+.tbl tr{transition:background .2s}
+.tbl tr:hover td{background:rgba(122,176,255,.05)}
+.tbl .best{color:var(--green); font-weight:700}
+.tbl .worst{color:var(--rose)}
+.tbl .badge{
+  display:inline-block; font-family:var(--mono); font-size:11px;
+  padding:2px 7px; border-radius:4px; margin-left:8px;
+  background:rgba(52,211,153,.13); color:var(--green); vertical-align:1px;
+}
+.tbl .badge.warn{background:rgba(251,113,133,.13); color:var(--rose)}
+
+.bars{display:grid; gap:17px; margin-top:6px}
+.bar-row{display:grid; grid-template-columns:80px 1fr auto; gap:15px; align-items:center}
+.bar-row .nm{font-family:var(--mono); font-size:14.5px; color:var(--fg-dim)}
+.bar-track{height:10px; border-radius:5px; background:rgba(122,176,255,.07); overflow:hidden}
+.bar-fill{
+  height:100%; width:0; border-radius:5px;
+  background:linear-gradient(90deg,var(--cyan),var(--violet));
+  transition:width 1.1s var(--ease);
+  box-shadow:0 0 16px rgba(56,225,255,.35);
+}
+.bar-row:nth-child(2) .bar-fill{background:linear-gradient(90deg,#4f8cff,#a78bfa)}
+.bar-row:nth-child(3) .bar-fill{background:linear-gradient(90deg,var(--violet),var(--magenta))}
+.bar-row:nth-child(4) .bar-fill{background:linear-gradient(90deg,var(--magenta),var(--rose))}
+.bar-row .val{font-family:var(--mono); font-size:14.5px; color:var(--fg); min-width:48px; text-align:right}
+
+.note{
+  margin:0; padding:18px 20px; border-radius:12px;
+  border:1px solid var(--line); border-left:2px solid var(--amber);
+  background:rgba(251,191,36,.05);
+  font-size:15.5px; color:var(--fg-dim); line-height:1.88;
+}
+.note b{color:#fcd34d}
+
+/* ==================================================================
+   9. 技术卡
+   ================================================================== */
+.cards{display:grid; grid-template-columns:repeat(2,1fr); gap:18px}
+.card{
+  position:relative; border:1px solid var(--line); border-radius:14px;
+  padding:26px; background:rgba(9,13,21,.66); overflow:hidden;
+}
+.card:hover{border-color:var(--line-strong); background:rgba(12,18,28,.9)}
+.card .ico{
+  width:40px; height:40px; border-radius:11px; display:grid; place-items:center;
+  font-family:var(--mono); font-size:14px; font-weight:700;
+  background:linear-gradient(140deg,rgba(96,165,250,.18),rgba(167,139,250,.18));
+  border:1px solid var(--line-strong); color:var(--blue);
+  margin-bottom:17px;
+}
+.card:nth-child(1) .ico{color:var(--cyan); background:linear-gradient(140deg,rgba(56,225,255,.18),rgba(79,140,255,.14))}
+.card:nth-child(2) .ico{color:var(--violet); background:linear-gradient(140deg,rgba(167,139,250,.2),rgba(244,114,208,.12))}
+.card:nth-child(3) .ico{color:var(--amber); background:linear-gradient(140deg,rgba(251,191,36,.18),rgba(52,211,153,.12))}
+.card h4{margin:0 0 9px; font-size:16.5px}
+.card p{margin:0; font-size:15.5px; color:var(--fg-mute); line-height:1.8}
+.card p code{font-size:13.5px; color:#8ce8ff}
+
+/* ==================================================================
+   10. 页脚
+   ================================================================== */
+footer{
+  position:relative; z-index:1;
+  border-top:1px solid var(--line);
+  padding:58px clamp(18px,4vw,46px) 46px;
+  background:linear-gradient(180deg,transparent,rgba(56,225,255,.03));
+}
+.foot{max-width:var(--wrap); margin:0 auto; display:flex; justify-content:space-between; gap:32px; flex-wrap:wrap}
+.foot h3{margin:0 0 12px; font-size:20px}
+.foot p{margin:0; font-size:15px; color:var(--fg-mute); max-width:460px; line-height:1.8}
+.foot-links{display:grid; gap:9px; font-family:var(--mono); font-size:13.5px}
+.foot-links a{color:var(--fg-dim); transition:color .2s}
+.foot-links a:hover{color:var(--cyan)}
+.copyright{
+  max-width:var(--wrap); margin:36px auto 0; padding-top:21px;
+  border-top:1px solid var(--line);
+  font-size:12.5px; color:var(--fg-mute); letter-spacing:.04em;
+  display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap;
+}
+
+/* ==================================================================
+   11. 打印：一份干净的白底纸质报告
+   ================================================================== */
+@media print{
+  @page{ size:A4; margin:13mm 12mm; }
+  html,body{ background:#fff !important; color:#111 !important; font-size:10.5pt; }
+  .bg-glow,#rain,#progress,nav,.scroll-hint,.play-mask,.code-tabs,.copy,.noprint,.cursor-glow,.scroll-tip{ display:none !important; }
+  .hero{min-height:auto; padding:0 0 3mm; text-align:left}
+  h1.title{
+    font-size:26pt; -webkit-text-fill-color:#111; color:#111;
+    filter:none; background:none; margin:1mm 0 1mm; padding:0;
+  }
+  .kicker{border-color:#bbb; color:#555; margin-bottom:3mm; font-size:8.5pt; padding:2px 10px}
+  .kicker b{color:#111}
+  .sub{color:#333; min-height:auto; font-family:var(--sans); font-size:9pt; margin:0 0 3mm}
+  .sub .caret{display:none}
+  .stats{border-color:#ddd; background:#ddd; margin:3mm 0 0}
+  .stat{background:#fff; padding:2mm; opacity:1 !important; transform:none !important; transition:none !important}
+  .stat b{color:#111 !important; font-size:11pt; -webkit-text-fill-color:#111 !important;
+           background:none !important; animation:none !important; filter:none !important; transform:none !important}
+  h2 .ch{opacity:1 !important; transform:none !important; color:#111 !important; transition:none !important}
+  .term .ph{display:none !important}
+  .stat span{color:#555; font-size:7.5pt}
+  .hero-people{display:none !important}
+  .chip{border-color:#ddd; background:#fff}
+  .chip .av{color:#fff}
+  section{padding:4mm 0; break-inside:auto; page-break-inside:auto; max-width:none}
+  .sec-head{margin-bottom:4mm}
+  .sec-idx{color:#666}
+  h2{font-size:16pt; -webkit-text-fill-color:#111; color:#111; background:none}
+  .sec-desc{color:#444; font-size:9.5pt}
+  .reveal{opacity:1 !important; transform:none !important}
+  [data-tilt]{transform:none !important}
+  [data-tilt]::after{display:none !important}
+  .person,.duty,.card,.note{border-color:#ddd !important; background:#fff !important;
+    box-shadow:none !important; break-inside:avoid; page-break-inside:avoid}
+  .person{padding:4mm}
+  .person::before{display:none}
+  .p-name,.card h4,.duty h4{color:#111}
+  .p-role,.p-block h4,.ilist li,.card p,.duty li,.note{color:#333}
+  .ilist li b{color:#111 !important}
+  .tag{color:#333; border-color:#ccc; background:#f6f6f6}
+  .tag.hi{color:#0a6b8a; border-color:#9fd6e6; background:#eef9fc}
+  .p-contact{border-top-color:#ddd; color:#333}
+  .p-contact span{color:#666}
+  .code-wrap{border-color:#ddd; background:#fff; grid-template-columns:1fr; break-inside:avoid}
+  .code-bar{background:#f6f6f6; border-bottom-color:#ddd}
+  .code-body{max-height:none; background:#fbfbfb; font-size:8.2pt; line-height:1.48}
+  .gutter{background:#f2f2f2; color:#aaa; border-right-color:#ddd; font-size:inherit; line-height:inherit}
+  .code-body code{color:#222}
+  .kw,.ty,.fn{color:#0b5cad} .num{color:#a15c00} .str{color:#0a7a3d}
+  .com{color:#888} .pre{color:#a0286b}
+  .algo-switch{margin-bottom:3mm}
+  .algo-switch button{border-color:#ccc; background:#fff; color:#333; font-size:9pt; padding:1mm 3mm}
+  .algo-switch button.on{border-color:#333; color:#111; font-weight:600}
+  .algo-switch button span{color:#666}
+  .demo-grid{grid-template-columns:1fr; gap:4mm}
+  .term{border-color:#ddd; box-shadow:none}
+  .term-bar{background:#f6f6f6; border-bottom-color:#ddd}
+  .term video{display:none !important}
+  .print-only{display:block !important; width:100%}
+  .steps{gap:0}
+  .steps li{padding:2mm 0; border:0; background:none}
+  .steps li.on{background:none}
+  .steps .n{border-color:#ccc; color:#666}
+  .steps h5{font-size:9.5pt}
+  .steps p{color:#444; font-size:8.5pt}
+  .algostat{border-color:#ddd}
+  .algostat div{background:#fff}
+  .algostat b{color:#0a7a3d}
+  .tbl th,.tbl td{border-color:#ddd; padding:2mm 3mm}
+  .tbl td,.tbl td:first-child{color:#222}
+  .tbl th{color:#666}
+  .tbl .best{color:#0a7a3d} .tbl .worst{color:#b3261e}
+  .bar-track{background:#eee; height:7px}
+  .bar-fill{
+    box-shadow:none; transition:none !important;
+    -webkit-print-color-adjust:exact; print-color-adjust:exact;
+  }
+  .tbl .badge{-webkit-print-color-adjust:exact; print-color-adjust:exact}
+  .cards{grid-template-columns:1fr 1fr; gap:3mm}
+  footer{border-top-color:#ddd; padding:4mm 0 0; background:none; break-before:avoid; page-break-before:avoid}
+  .foot h3{font-size:12pt}
+  .foot p,.foot-links a{color:#333}
+  .copyright{border-top-color:#ddd; color:#666; margin-top:5mm; padding-top:3mm}
+  .page-break{break-before:page; page-break-before:always}
+  #split,#code,#demo,#compare,#tech{break-before:page; page-break-before:always}
+
+  /* 正文用 px 写的字号不会跟着 body 的 pt 走，打印必须逐项压回来，
+     否则内容一膨胀，一个「团队简历」就能吃掉两页。 */
+  .sec-desc{font-size:9pt; margin-top:2mm}
+  .p-name{font-size:12.5pt}
+  .p-role{font-size:8pt; margin-top:0}
+  .p-meta{gap:1.2mm; margin-top:2.5mm}
+  .tag{font-size:7.4pt; padding:1px 5px}
+  .p-block{margin-top:3mm}
+  .p-block h4{font-size:7.4pt; margin-bottom:1.5mm}
+  .ilist{gap:1.2mm}
+  .ilist li{font-size:8.6pt; line-height:1.52; gap:1.5mm}
+  .ilist li .yr{font-size:7.6pt; min-width:11mm; padding-top:1px}
+  .p-contact{font-size:8pt; gap:1mm; margin-top:3mm; padding-top:2.5mm}
+  .duty{padding:4mm}
+  .duty h4{font-size:10.5pt}
+  .duty .who{font-size:7.6pt}
+  .duty ul{margin-top:2.5mm; gap:1.4mm}
+  .duty li{font-size:8.6pt; line-height:1.55}
+  .duty li em{width:4mm; height:4mm; font-size:6.5pt; margin-top:1px}
+  .cards .card{padding:3.4mm}
+  .card p{font-size:8.5pt; line-height:1.55}
+  .card .ico{width:8mm; height:8mm; font-size:8pt; margin-bottom:2.5mm}
+  .tbl{font-size:8.5pt}
+  .tbl td:first-child{font-size:9pt}
+  .tbl .badge{font-size:7pt}
+  .note{font-size:8.6pt; padding:3mm}
+  .algostat b{font-size:11pt}
+  .algostat span{font-size:7.4pt}
+  .foot p{font-size:8.5pt}
+  .foot h3{font-size:11pt}
+  .stats{grid-template-columns:repeat(4,1fr) !important}
+  .people,.split,.cards{grid-template-columns:1fr 1fr !important}
+  .code-body{overflow:visible !important; max-height:none !important}
+  .gutter{position:static !important}
+  .code-wrap{break-inside:auto; page-break-inside:auto}
+  .sec-head{break-after:avoid; page-break-after:avoid}
+  .code-panel{break-inside:auto; page-break-inside:auto}
+  .term{break-inside:avoid; page-break-inside:avoid}
+  .print-only{display:block !important; max-height:94mm; width:auto; margin:0 auto}
+}
+.print-only{display:none}
+
+/* ==================================================================
+   12. 响应式
+   ================================================================== */
+@media screen and (max-width:960px){
+  .people,.split,.cards{grid-template-columns:1fr}
+  .demo-grid{grid-template-columns:1fr}
+  .code-wrap{grid-template-columns:1fr}
+  .code-tabs{
+    flex-direction:row; overflow-x:auto; border-right:0;
+    border-bottom:1px solid var(--line); padding:10px;
+  }
+  .code-tabs button{white-space:nowrap; flex:none}
+  .code-body{max-height:440px; font-size:14.5px}
+  .nav-links{display:none}
+  .stats{grid-template-columns:1fr 1fr}
+  .bar-row{grid-template-columns:68px 1fr auto; gap:10px}
+}
+@media screen and (max-width:520px){
+  body{font-size:16px}
+  .stats{grid-template-columns:1fr 1fr}
+  .hero{padding-top:92px}
+  .p-meta{margin-top:14px}
+  .algostat b{font-size:17px}
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation:none !important; transition:none !important}
+  .reveal{opacity:1; transform:none}
+  html{scroll-behavior:auto}
+}
+</style>
+</head>
+<body>
+<div class="bg-glow"></div>
+<canvas id="rain"></canvas>
+<div class="cursor-glow" id="cursorGlow"></div>
+<div id="progress"></div>
+
+<nav id="nav">
+  <a class="brand" href="#top"><i></i><span>AlgoLab</span></a>
+  <div class="nav-links">
+    <a href="#team">团队简历</a>
+    <a href="#split">分工</a>
+    <a href="#code">核心代码</a>
+    <a href="#demo">运行演示</a>
+    <a href="#compare">算法对比</a>
+    <a href="#tech">技术实现</a>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="hero-inner">
+    <div class="kicker reveal">数据结构课程设计 · <b>2025 级</b> · 两人小组</div>
+    <h1 class="title reveal" data-d="1" id="bigTitle">AlgoLab</h1>
+    <p class="sub reveal" data-d="2"><span id="typer"></span><span class="caret"></span></p>
+
+    <div class="stats reveal" data-d="3">
+      <div class="stat"><b data-count="4887">0</b><span>行纯 C 源码</span></div>
+      <div class="stat"><b data-count="4">0</b><span>种搜索算法</span></div>
+      <div class="stat"><b data-count="256">0</b><span>色终端渲染</span></div>
+      <div class="stat"><b data-count="0">0</b><span>编译警告</span></div>
+    </div>
+
+    <div class="hero-people reveal" data-d="4">
+      <div class="chip">
+        <div class="av">梁</div>
+        <div><div class="nm">梁国豪</div><div class="rl">需求分析 · 核心实现</div></div>
+      </div>
+      <div class="chip">
+        <div class="av">古</div>
+        <div><div class="nm">古添威</div><div class="rl">文档撰写 · 测试验收</div></div>
+      </div>
+    </div>
+
+    <a class="scroll-hint" href="#team">向下滚动<i></i></a>
+  </div>
+</header>
+
+<main>
+
+<!-- ============ 01 团队简历 ============ -->
+<section id="team">
+  <div class="sec-head reveal">
+    <div class="sec-idx">01 / TEAM</div>
+    <h2>团队简历</h2>
+    <p class="sec-desc">湛江科技学院 计算机工程学院 计算机科学与技术专业 2025 级，两人小组：一人负责需求分析与核心程序实现，一人负责项目文档与质量把控。</p>
+  </div>
+
+  <div class="people">
+    <article class="person a reveal" data-tilt>
+      <div class="p-head">
+        <div class="p-av">梁</div>
+        <div>
+          <div class="p-name">梁国豪</div>
+          <div class="p-role">2025 级 · 计算机科学与技术 · 核心开发</div>
+        </div>
+      </div>
+      <div class="p-meta">
+        <span class="tag hi">C / C++</span>
+        <span class="tag hi">Java</span>
+        <span class="tag v">MySQL</span>
+        <span class="tag v">Agent 开发工具</span>
+        <span class="tag v">VS Code</span>
+        <span class="tag v">Dev-C++</span>
+      </div>
+
+      <div class="p-block">
+        <h4>获奖情况</h4>
+        <ul class="ilist">
+          <li><span class="yr">2026</span><span>全国大学生数学建模竞赛 <b>广东省赛区三等奖</b></span></li>
+          <li><span class="yr">2025</span><span>蓝桥杯全国软件和信息技术专业人才大赛 <b>软件赛校赛三等奖</b></span></li>
+          <li><span class="yr">2025</span><span>中国高校计算机大赛 团体程序设计天梯赛 <b>校赛三等奖</b></span></li>
+        </ul>
+      </div>
+
+      <div class="p-block">
+        <h4>技能方向</h4>
+        <ul class="ilist">
+          <li><span class="yr">语言</span><span>C / C++、Java</span></li>
+          <li><span class="yr">数据库</span><span>MySQL</span></li>
+          <li><span class="yr">工具</span><span>熟练使用 Agent 开发工具，熟悉 VS Code、Dev-C++ 开发环境</span></li>
+          <li><span class="yr">方向</span><span>全栈软件开发、<b>AI 算法工程落地</b></span></li>
+        </ul>
+      </div>
+
+      <div class="p-contact">
+        <div><span>email </span><a href="mailto:qq1517283365@gmail.com">qq1517283365@gmail.com</a></div>
+        <div><span>phone </span>18922782170</div>
+        <div><span>school </span>湛江科技学院 · 计算机工程学院</div>
+      </div>
+    </article>
+
+    <article class="person b reveal" data-d="1" data-tilt>
+      <div class="p-head">
+        <div class="p-av">古</div>
+        <div>
+          <div class="p-name">古添威</div>
+          <div class="p-role">2025 级 · 计算机科学与技术 · 文档与测试</div>
+        </div>
+      </div>
+      <div class="p-meta">
+        <span class="tag hi">C 语言</span>
+        <span class="tag hi">AI 辅助开发</span>
+        <span class="tag v">Office 套件</span>
+        <span class="tag v">专业文档排版</span>
+        <span class="tag v">项目测试</span>
+      </div>
+
+      <div class="p-block">
+        <h4>获奖情况</h4>
+        <ul class="ilist">
+          <li><span class="yr">2026.12</span><span><b>国家励志奖学金</b> · 国家级</span></li>
+          <li><span class="yr">2026.05</span><span>中国大学生计算机设计大赛 · <b>省级</b></span></li>
+        </ul>
+      </div>
+
+      <div class="p-block">
+        <h4>技能方向</h4>
+        <ul class="ilist">
+          <li><span class="yr">语言</span><span>C 语言</span></li>
+          <li><span class="yr">工具</span><span>熟练使用 AI 辅助开发工具，精通 Office 套件、<b>专业文档排版</b></span></li>
+          <li><span class="yr">方向</span><span>软件开发、项目文档管理与质量把控</span></li>
+        </ul>
+      </div>
+
+      <div class="p-contact">
+        <div><span>email </span><a href="mailto:2237253352@qq.com">2237253352@qq.com</a></div>
+        <div><span>phone </span>18856789999</div>
+        <div><span>school </span>湛江科技学院 · 计算机工程学院</div>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- ============ 02 分工 ============ -->
+<section id="split">
+  <div class="sec-head reveal">
+    <div class="sec-idx">02 / DIVISION</div>
+    <h2>项目分工</h2>
+    <p class="sec-desc">按模块边界切分、接口先行：算法结果由梁国豪定义契约，渲染层只消费 <code style="font-size:14px;color:var(--violet)">AlScene</code> 快照；文档、测试与交付规范由古添威把关，两端可并行推进。</p>
+  </div>
+
+  <div class="split">
+    <div class="duty a reveal" data-tilt>
+      <div class="who">梁国豪 / CORE</div>
+      <h4>需求分析 · 核心实现 · 调试优化</h4>
+      <ul>
+        <li><em>01</em><span>需求分析与技术选型：确定「纯 C + 单文件 + 零依赖」的约束，选定终端 256 色作为渲染方案</span></li>
+        <li><em>02</em><span>核心程序设计与实现：并查集 + Kruskal 迷宫生成，手写循环队列、链式栈、二叉堆驱动四种搜索算法</span></li>
+        <li><em>03</em><span>代码开发调试与性能优化：离屏帧缓冲 + 差异刷新把单帧输出从 4.5 KB 压到 300~800 字节</span></li>
+        <li><em>04</em><span>项目论文初稿撰写：算法复杂度推导、实验数据整理与结论提炼</span></li>
+      </ul>
+    </div>
+
+    <div class="duty b reveal" data-d="1" data-tilt>
+      <div class="who">古添威 / QA</div>
+      <h4>文档撰写 · 功能测试 · 质量把控</h4>
+      <ul>
+        <li><em>01</em><span>课程设计文档与项目文档撰写：需求说明、模块设计、数据结构选型论证</span></li>
+        <li><em>02</em><span>程序功能测试与问题反馈：逐项验证四算法正确性、边界尺寸与异常输入，输出缺陷清单</span></li>
+        <li><em>03</em><span>文档规范排版：统一图表编号、公式格式与章节层级，保证纸质报告可直接提交</span></li>
+        <li><em>04</em><span>报告终稿打磨：数据核对、表述校对与答辩材料整理</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 03 核心代码 ============ -->
+<section id="code">
+  <div class="sec-head reveal">
+    <div class="sec-idx">03 / SOURCE</div>
+    <h2>核心代码</h2>
+    <p class="sec-desc">从 4887 行源码里挑出的四段主干。点击左侧标签切换，代码区可用鼠标滚轮直接滚动，右上角一键复制。</p>
+  </div>
+
+  <div class="code-wrap reveal">
+    <aside class="code-tabs" id="tabs"></aside>
+    <div class="code-panel">
+      <div class="code-bar">
+        <span class="dots"><i></i><i></i><i></i></span>
+        <span class="fname" id="fname">algo.c</span>
+        <button class="copy" id="copyBtn">复制</button>
+      </div>
+      <div class="code-body" id="codeBody2">
+        <div class="gutter" id="gutter"></div>
+        <pre><code id="codeBody"></code></pre>
+      </div>
+      <div class="scroll-tip noprint"><i></i>滚轮上下滚动 · Shift + 滚轮左右查看长行</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 04 运行演示 ============ -->
+<section id="demo">
+  <div class="sec-head reveal">
+    <div class="sec-idx">04 / DEMO</div>
+    <h2>运行演示</h2>
+    <p class="sec-desc">真实终端录屏，非后期合成。100×40 字符、256 色、同一张迷宫（14×26，seed 7），切换算法可直接对比搜索过程与最终路径的差异。</p>
+  </div>
+
+  <div class="algo-switch reveal" id="algoSwitch">
+    <button data-a="bfs" class="on"><b>BFS</b><span>广度优先</span></button>
+    <button data-a="dfs"><b>DFS</b><span>深度优先</span></button>
+    <button data-a="dijkstra"><b>Dijkstra</b><span>代价最短路</span></button>
+    <button data-a="astar"><b>A*</b><span>启发式搜索</span></button>
+  </div>
+
+  <div class="demo-grid">
+    <div>
+      <div class="term reveal">
+        <div class="term-bar">
+          <span class="dots"><i></i><i></i><i></i></span>
+          <span class="fname" id="termName">AlgoLab.exe — 14×26 — seed 7 — BFS</span>
+        </div>
+        <div class="ph">
+          <video class="on" data-a="bfs" src="assets/bfs.mp4" poster="assets/poster-bfs.jpg"
+                 muted loop playsinline preload="metadata"></video>
+          <video data-a="dfs" src="assets/dfs.mp4" poster="assets/poster-dfs.jpg"
+                 muted loop playsinline preload="none"></video>
+          <video data-a="dijkstra" src="assets/dijkstra.mp4" poster="assets/poster-dijkstra.jpg"
+                 muted loop playsinline preload="none"></video>
+          <video data-a="astar" src="assets/astar.mp4" poster="assets/poster-astar.jpg"
+                 muted loop playsinline preload="none"></video>
+          <div class="play-mask" id="playMask"><div class="play-btn"></div></div>
+        </div>
+        <img class="print-only" src="assets/poster-bfs.jpg" alt="AlgoLab 运行画面">
+      </div>
+
+    </div>
+
+    <div>
+    <ol class="steps reveal" data-d="1">
+      <li><span class="n">1</span><div><h5>迷宫生成</h5><p>并查集 + Kruskal 打通 14×26 的逻辑格子，再额外开 14% 环路，让算法差异显现。</p></div></li>
+      <li><span class="n">2</span><div><h5>搜索展开</h5><p>已访问节点按访问顺序分四档蓝，当前扩展节点呼吸高亮，实时显示扩展数、开放数、代价。</p></div></li>
+      <li><span class="n">3</span><div><h5>路径回溯</h5><p>到达终点后从 E 反向长回 S，颜色按最终位置钉死，从品红渐变到青蓝，头部带白色光刃。</p></div></li>
+      <li><span class="n">4</span><div><h5>收尾动效</h5><p>路径通电闪白两帧，随后从终点按绕墙步数向外扩散一圈波纹。</p></div></li>
+    </ol>
+      <div class="algostat reveal" data-d="2">
+        <div><b id="sExp">771</b><span>扩展节点</span></div>
+        <div><b id="sStep">85</b><span>路径步数</span></div>
+        <div><b id="sCost">158</b><span>路径代价</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 05 算法对比 ============ -->
+<section id="compare">
+  <div class="sec-head reveal">
+    <div class="sec-idx">05 / BENCHMARK</div>
+    <h2>算法对比实验</h2>
+    <p class="sec-desc">同一张迷宫（14×26，seed 7，地形加权）上四种算法的实测数据，由程序 <code style="font-size:14px;color:var(--amber)">--compare</code> 模式直接输出，未经人工调整。</p>
+  </div>
+
+  <div class="cmp">
+    <div class="reveal" style="overflow-x:auto">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>算法</th><th>扩展节点</th><th>路径步数</th><th>路径代价</th><th>耗时 ms</th><th>基本操作数</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>BFS</td><td>771</td><td class="best">85<span class="badge">步数最优</span></td>
+            <td>158</td><td>0.016</td><td>1542</td>
+          </tr>
+          <tr>
+            <td>DFS</td><td class="best">587</td><td>253</td>
+            <td class="worst">530<span class="badge warn">非最优</span></td><td>0.013</td><td class="best">587</td>
+          </tr>
+          <tr>
+            <td>Dijkstra</td><td>762</td><td>85</td>
+            <td class="best">148<span class="badge">代价最优</span></td><td>0.051</td><td>4663</td>
+          </tr>
+          <tr>
+            <td>A*</td><td>662</td><td>85</td>
+            <td class="best">148<span class="badge">代价最优</span></td><td>0.042</td><td>5097</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="reveal" data-d="1">
+      <div class="bars" id="bars">
+        <div class="bar-row"><span class="nm">BFS</span><div class="bar-track"><div class="bar-fill" data-v="771"></div></div><span class="val">771</span></div>
+        <div class="bar-row"><span class="nm">DFS</span><div class="bar-track"><div class="bar-fill" data-v="587"></div></div><span class="val">587</span></div>
+        <div class="bar-row"><span class="nm">Dijkstra</span><div class="bar-track"><div class="bar-fill" data-v="762"></div></div><span class="val">762</span></div>
+        <div class="bar-row"><span class="nm">A*</span><div class="bar-track"><div class="bar-fill" data-v="662"></div></div><span class="val">662</span></div>
+      </div>
+    </div>
+
+    <p class="note reveal" data-d="2">
+      <b>结论：</b>BFS 用 85 步走出迷宫，步数最少，但因为完全忽略地形代价，总代价 158 并不是最优；
+      Dijkstra 与 A* 都得到代价最优解 148，其中 A* 靠曼哈顿启发把扩展节点从 762 压到 662；
+      DFS 只扩展了 587 个节点，看似最省，但路径代价 530，<b>扩展数少不等于解好</b>。
+      这组数据正好说明：步数、代价、扩展规模是三个不同维度的指标。
+    </p>
+  </div>
+</section>
+
+<!-- ============ 06 技术实现 ============ -->
+<section id="tech">
+  <div class="sec-head reveal">
+    <div class="sec-idx">06 / ENGINEERING</div>
+    <h2>技术实现</h2>
+    <p class="sec-desc">单文件、零第三方依赖，只依赖 C 标准库与 Windows 控制台 API，Linux / macOS 走 POSIX 分支，三平台编译零警告。</p>
+  </div>
+
+  <div class="cards">
+    <div class="card reveal" data-tilt>
+      <div class="ico">01</div>
+      <h4>零依赖单文件</h4>
+      <p>4887 行全部在一个 .c 文件内，gcc / mingw32 / mingw64 三平台 <code>-Wall -Wextra</code> 零警告，拷走即可编译。</p>
+    </div>
+    <div class="card reveal" data-d="1" data-tilt>
+      <div class="ico">02</div>
+      <h4>差异刷新帧缓冲</h4>
+      <p>离屏字符网格 + 上一帧快照逐格比对，只重发变化的区段；一行脏格超过 1/3 时退化为整行重写。单帧输出从 4.5 KB 降到 300~800 字节。</p>
+    </div>
+    <div class="card reveal" data-d="2" data-tilt>
+      <div class="ico">03</div>
+      <h4>256 色与宽度实测</h4>
+      <p>xterm-256 沿 RGB 立方体棱取色保证色带连续；终端不支持 VT 时回落 16 色原生渲染；运行时实测东亚宽字符占位，避免棋盘格错位。</p>
+    </div>
+    <div class="card reveal" data-d="3" data-tilt>
+      <div class="ico">04</div>
+      <h4>算法与动画解耦</h4>
+      <p>四种算法共用一套回调管线，算法只管状态转移，渲染只读 <code>AlScene</code> 快照。新增算法只需实现一个 while 循环。</p>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="foot">
+    <div>
+      <h3>AlgoLab · 终端算法可视化实验室</h3>
+      <p>数据结构课程设计作品。四种搜索算法同屏对比、并查集迷宫生成、终端内 256 色动画，全部由一份 C 源码完成。湛江科技学院 计算机工程学院 2025 级。</p>
+    </div>
+    <div class="foot-links">
+      <a href="mailto:qq1517283365@gmail.com">梁国豪 · qq1517283365@gmail.com</a>
+      <a href="mailto:2237253352@qq.com">古添威 · 2237253352@qq.com</a>
+      <a href="tel:18922782170">18922782170</a>
+      <a href="#top">↑ 回到顶部</a>
+    </div>
+  </div>
+  <div class="copyright">
+    <span>© 2026 AlgoLab · 数据结构课程设计</span>
+    <span>纯 C 实现 · 零第三方依赖 · 三平台零警告</span>
+  </div>
+</footer>
+
+<script id="snippets" type="application/json">[{"tag": "并查集 + Kruskal", "title": "迷宫生成", "file": "world_generate()", "code": "    /* 2. 枚举所有「相邻格子对」，每条对应中间的一堵墙 */\n    cells     = w->rows * w->cols;\n    max_edges = w->rows * (w->cols - 1) + (w->rows - 1) * w->cols;\n    ea        = (int *)al_xmalloc(sizeof(int) * (size_t)(max_edges > 0 ? max_edges : 1));\n    eb        = (int *)al_xmalloc(sizeof(int) * (size_t)(max_edges > 0 ? max_edges : 1));\n\n    for (r = 0; r < w->rows; ++r) {\n        for (c = 0; c < w->cols; ++c) {\n            int id = r * w->cols + c;\n            if (c + 1 < w->cols) {\n                ea[edge_count] = id;\n                eb[edge_count] = id + 1;\n                edge_count += 1;\n            }\n            if (r + 1 < w->rows) {\n                ea[edge_count] = id;\n                eb[edge_count] = id + w->cols;\n                edge_count += 1;\n            }\n        }\n    }\n\n    /* 3. Fisher-Yates 打乱边的处理顺序，保证生成结果随机但可复现 */\n    rng_seed(&rng, w->seed);\n    perm = (int *)al_xmalloc(sizeof(int) * (size_t)(edge_count > 0 ? edge_count : 1));\n    for (i = 0; i < edge_count; ++i) {\n        perm[i] = i;\n    }\n    rng_shuffle(&rng, perm, edge_count);\n\n    /* 4. Kruskal：仅当两格分属不同集合时拆墙，避免成环（生成树） */\n    dsu_init(&dsu, cells);\n    for (i = 0; i < edge_count; ++i) {\n        int e  = perm[i];\n        int a  = ea[e];\n        int b  = eb[e];\n        if (!dsu_union(&dsu, a, b)) {\n            continue;\n        }\n        {\n            int ra = a / w->cols, ca = a % w->cols;\n            int rb = b / w->cols, cb = b % w->cols;\n            w->wall[world_idx(w, ra + rb + 1, ca + cb + 1)] = 0;\n        }\n    }"}, {"tag": "队列 + 分层扩散", "title": "BFS 广度优先", "file": "run_bfs()", "code": "static void run_bfs(AlCtx *c)\n{\n    AlQueue q;\n    int     u;\n\n    queue_init(&q, c->n);\n    c->state[c->start] = ST_OPEN;\n    c->dist[c->start]  = 0;\n    (void)queue_push(&q, c->start);\n\n    while (queue_pop(&q, &u)) {\n        int e;\n\n        if (c->state[u] == ST_CLOSED) {\n            continue;\n        }\n        c->state[u]  = ST_CLOSED;\n        c->order[u]  = c->visited;\n        c->visited  += 1;\n        c->cur       = u;\n        c->ops      += 1;\n        c->open_count = queue_size(&q);\n\n        if (u == c->goal) {\n            c->found = 1;\n            break;\n        }\n\n        for (e = c->w->g.head[u]; e != -1; e = c->w->g.edges[e].next) {\n            int v = c->w->g.edges[e].to;\n            if (c->state[v] == ST_UNSEEN) {\n                c->state[v] = ST_OPEN;\n                c->dist[v]  = c->dist[u] + 1; /* BFS 按步数分层 */\n                c->prev[v]  = u;\n                (void)queue_push(&q, v);\n                c->ops += 1;\n            }\n        }\n        ctx_maybe_emit(c);\n    }\n    queue_free(&q);\n}\n"}, {"tag": "二叉堆 + 曼哈顿启发", "title": "A* 启发式搜索", "file": "run_best_first()", "code": "static void run_best_first(AlCtx *c, int use_astar)\n{\n    AlHeap     h;\n    AlHeapItem it;\n\n    heap_init(&h, c->n * 2);\n    c->dist[c->start]  = 0;\n    c->state[c->start] = ST_OPEN;\n    heap_push(&h, c->start, use_astar ? hcost(c, c->start) : 0);\n\n    while (heap_pop(&h, &it)) {\n        int u = it.node;\n        int e;\n        long long key_now;\n\n        c->ops += 1;\n        if (c->state[u] == ST_CLOSED) {\n            continue;\n        }\n        key_now = c->dist[u] + (use_astar ? hcost(c, u) : 0);\n        if (it.key > key_now) {\n            continue; /* 懒删除：过期条目直接丢弃 */\n        }\n\n        c->state[u]    = ST_CLOSED;\n        c->order[u]    = c->visited;\n        c->visited    += 1;\n        c->cur         = u;\n        c->open_count  = heap_size(&h);\n\n        if (u == c->goal) {\n            c->found = 1;\n            break;\n        }\n\n        for (e = c->w->g.head[u]; e != -1; e = c->w->g.edges[e].next) {\n            int v = c->w->g.edges[e].to;\n            int w = c->w->g.edges[e].w;\n\n            if (c->state[v] == ST_CLOSED) {\n                continue;\n            }\n            if (c->dist[u] + w < c->dist[v]) {\n                c->dist[v]  = c->dist[u] + w;\n                c->prev[v]  = u;\n                c->state[v] = ST_OPEN;\n                heap_push(&h, v, c->dist[v] + (use_astar ? hcost(c, v) : 0));\n                c->ops += 1;\n            }\n        }\n        ctx_maybe_emit(c);\n    }\n\n    c->ops += h.push_cnt + h.pop_cnt + h.sift_cnt;\n    heap_free(&h);\n}\n\n/* ------------------------------------------------------------------ */\n/* 对外接口                                                            */\n/* ------------------------------------------------------------------ */\nconst char *algo_name(AlgoKind kind)\n{\n    switch (kind) {\n    case ALGO_BFS:      return \"广度优先搜索\";\n    case ALGO_DFS:      return \"深度优先搜索\";\n    case ALGO_DIJKSTRA: return \"带权最短路\";\n    case ALGO_ASTAR:    return \"启发式最短路\";\n    default:            return \"未知算法\";\n    }\n}\n\nconst char *algo_short(AlgoKind kind)\n\n    /* ── 以下省略：由 f = g + h 入堆、记录 prev、回溯生成路径 ── */"}, {"tag": "逐格 diff + 段合并", "title": "差异刷新", "file": "cell_same() / emit_run()", "code": "static int cell_same(const AlCell *a, const AlCell *b)\n{\n    if (a->flag != b->flag || a->fg != b->fg || a->bg != b->bg) {\n        return 0;\n    }\n    return (a->u[0] == b->u[0] && a->u[1] == b->u[1]\n            && a->u[2] == b->u[2] && a->u[3] == b->u[3]);\n}\n\n/**\n * @brief 把 y 行 [x0, x1] 这一段格子写进输出缓冲。\n *\n * 段首若是宽字符的「次格」，要往前退一格到它的首格，否则会把一个汉字\n * 从中间切开，终端上就是半截乱码；段内的次格则必须跳过不写 —— 写宽字符\n * 时光标自己会占掉两列，再补一个空格就会把整行往右推一格。\n */\nstatic void emit_run(AlFrame *f, int y, int x0, int x1)\n{\n    char tmp[64];\n    int  n;\n    int  x;\n\n    if (x0 > 0 && f->cells[(size_t)y * f->w + x0].flag == 2) {\n        x0 -= 1;\n    }\n    n = snprintf(tmp, sizeof(tmp), \"\\033[%d;%dH\", y + 1, x0 + 1);\n    buf_append(f, tmp, (size_t)n);\n    f->cur_fg = -1;\n    f->cur_bg = -1;\n\n    for (x = x0; x <= x1; ++x) {\n        const AlCell *c = &f->cells[(size_t)y * f->w + x];\n\n        if (c->flag == 2) {\n            continue;\n        }\n        if ((int)c->fg != f->cur_fg || (int)c->bg != f->cur_bg) {\n            n = snprintf(tmp, sizeof(tmp), \"\\033[38;5;%dm\\033[48;5;%dm\",\n                         (int)c->fg, (int)c->bg);\n            buf_append(f, tmp, (size_t)n);\n            f->cur_fg = (int)c->fg;\n            f->cur_bg = (int)c->bg;\n        }\n        if (c->u[0] == 0) {\n            buf_append(f, \" \", 1);\n        } else {\n            buf_append(f, c->u, strlen(c->u));\n        }\n    }\n}\n\n/** @brief 整行重写：定位到行首铺满一行，再用 ESC[K 抹掉行尾残影。 */\nstatic void emit_line(AlFrame *f, int y)\n{\n    emit_run(f, y, 0, f->w - 1);\n    buf_append(f, \"\\033[K\", 3);\n}\n"}]</script>
+
+<script>
+(function () {
+  'use strict';
+
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ================================================================
+     一、C 语言语法着色
+     一次扫描输出 token，避免多次 replace 互相污染。
+     ================================================================ */
+  var KW = makeSet(['int','char','void','static','return','if','else','while','for',
+    'struct','typedef','const','unsigned','long','short','double','float','sizeof',
+    'break','continue','switch','case','default','enum','extern','signed','do',
+    'goto','union','volatile','inline']);
+  var TY = makeSet(['AlFrame','AlCell','AlWorld','AlGraph','AlEdge','AlCtx','AlQueue',
+    'AlStack','AlHeap','AlHeapItem','AlDSU','AlRng','AlScene','AlgoResult','AlgoKind',
+    'size_t','uint32_t','HANDLE','WCHAR','BOOL','DWORD','COORD']);
+
+  function makeSet(arr) {
+    var o = {}, i;
+    for (i = 0; i < arr.length; i++) { o[arr[i]] = 1; }
+    return o;
+  }
+  function esc(s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function wrap(cls, txt) {
+    return '<span class="' + cls + '">' + esc(txt) + '</span>';
+  }
+
+  function highlight(src) {
+    var out = '', i = 0, n = src.length, c, j, w;
+    while (i < n) {
+      c = src.charAt(i);
+      if (c === '#' && (i === 0 || src.charAt(i - 1) === '\n')) {
+        j = src.indexOf('\n', i);
+        if (j < 0) { j = n; }
+        out += wrap('pre', src.slice(i, j));
+        i = j;
+        continue;
+      }
+      if (c === '/' && src.charAt(i + 1) === '*') {
+        j = src.indexOf('*/', i + 2);
+        j = (j < 0) ? n : j + 2;
+        out += wrap('com', src.slice(i, j));
+        i = j;
+        continue;
+      }
+      if (c === '/' && src.charAt(i + 1) === '/') {
+        j = src.indexOf('\n', i);
+        if (j < 0) { j = n; }
+        out += wrap('com', src.slice(i, j));
+        i = j;
+        continue;
+      }
+      if (c === '"' || c === "'") {
+        j = i + 1;
+        while (j < n && src.charAt(j) !== c) {
+          if (src.charAt(j) === '\\') { j++; }
+          j++;
+        }
+        j = Math.min(j + 1, n);
+        out += wrap('str', src.slice(i, j));
+        i = j;
+        continue;
+      }
+      if (/[A-Za-z_]/.test(c)) {
+        j = i;
+        while (j < n && /[A-Za-z0-9_]/.test(src.charAt(j))) { j++; }
+        w = src.slice(i, j);
+        /* 往前看两个字符判断是不是 a->b / a.b 的成员访问，
+           往后跳过空格看是不是调用 —— 这样不用完整语法分析，
+           也能把字段、函数名、关键字分成三种颜色。 */
+        var before = src.slice((i > 2 ? i - 2 : 0), i);
+        var k2 = j;
+        while (k2 < n && (src.charAt(k2) === ' ' || src.charAt(k2) === '\t')) { k2++; }
+        if (KW[w]) { out += wrap('kw', w); }
+        else if (TY[w]) { out += wrap('ty', w); }
+        else if (/(->|\.)\s*$/.test(before)) { out += wrap('mem', w); }
+        else if (src.charAt(k2) === '(') { out += wrap('fn', w); }
+        else if (/^[A-Z][A-Z0-9_]+$/.test(w)) { out += wrap('mac', w); }
+        else { out += esc(w); }
+        i = j;
+        continue;
+      }
+      if (/[0-9]/.test(c)) {
+        j = i;
+        while (j < n && /[0-9a-fA-FxX.]/.test(src.charAt(j))) { j++; }
+        out += wrap('num', src.slice(i, j));
+        i = j;
+        continue;
+      }
+      out += esc(c);
+      i++;
+    }
+    return out;
+  }
+
+  /* ================================================================
+     二、代码面板
+     ================================================================ */
+  var data;
+  try {
+    data = JSON.parse(document.getElementById('snippets').textContent);
+  } catch (e) {
+    data = [];
+  }
+
+  var tabsEl = document.getElementById('tabs');
+  var bodyEl = document.getElementById('codeBody');
+  var gutterEl = document.getElementById('gutter');
+  var fnameEl = document.getElementById('fname');
+  var scrollBox = document.getElementById('codeBody2');
+  var cur = 0;
+
+  function renderCode(idx) {
+    var s = data[idx];
+    if (!s) { return; }
+    cur = idx;
+    bodyEl.innerHTML = highlight(s.code);
+
+    var lines = s.code.split('\n').length;
+    var g = '', k;
+    for (k = 1; k <= lines; k++) { g += k + '\n'; }
+    gutterEl.textContent = g;
+
+    fnameEl.textContent = s.file + '  ·  ' + lines + ' 行';
+    if (scrollBox) { scrollBox.scrollTop = 0; }
+
+    /* 先移除再强制回流，否则同一个类名连着加不会重启动画 */
+    bodyEl.classList.remove('swap');
+    if (gutterEl) { gutterEl.classList.remove('swap'); }
+    void bodyEl.offsetWidth;
+    bodyEl.classList.add('swap');
+    if (gutterEl) { gutterEl.classList.add('swap'); }
+
+    var btns = tabsEl.querySelectorAll('button'), b;
+    for (b = 0; b < btns.length; b++) {
+      btns[b].classList.toggle('on', +btns[b].getAttribute('data-i') === idx);
+    }
+  }
+
+  (function buildTabs() {
+    var i, b;
+    for (i = 0; i < data.length; i++) {
+      b = document.createElement('button');
+      b.setAttribute('data-i', i);
+      b.innerHTML = '<span>' + data[i].tag + '</span>' + data[i].title;
+      b.addEventListener('click', function () {
+        renderCode(+this.getAttribute('data-i'));
+      });
+      tabsEl.appendChild(b);
+    }
+    if (data.length) { renderCode(0); }
+  })();
+
+  /* 复制：file:// 下 navigator.clipboard 不可用，用 textarea 兜底 */
+  document.getElementById('copyBtn').addEventListener('click', function () {
+    var btn = this;
+    var text = data[cur].code;
+    function done(ok) {
+      btn.textContent = ok ? '已复制' : '复制失败';
+      setTimeout(function () { btn.textContent = '复制'; }, 1600);
+    }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () { done(true); },
+        function () { done(false); });
+    } else {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+      done(ok);
+    }
+  });
+
+  /* 代码区接管滚轮。
+     页面本身也在滚，鼠标停在代码块上时如果不动手接管，
+     浏览器会先把整页滚走，看着就"滚不动"。这里判断到顶/到底，
+     没到边界就吃掉事件，滚动代码本身。 */
+  if (scrollBox) {
+    scrollBox.addEventListener('wheel', function (e) {
+      var step = (e.deltaMode === 1) ? e.deltaY * 22 : e.deltaY;
+      var top = scrollBox.scrollTop;
+      var max = scrollBox.scrollHeight - scrollBox.clientHeight;
+      var atTop = top <= 0 && step < 0;
+      var atBottom = top >= max - 1 && step > 0;
+      if (max <= 0 || atTop || atBottom) { return; }
+      e.preventDefault();
+      scrollBox.scrollTop = top + step;
+    }, { passive: false });
+  }
+
+  /* ================================================================
+     三、滚动进场
+     ================================================================ */
+  var revealEls = [].slice.call(document.querySelectorAll('.reveal'));
+
+  if (reduce || !('IntersectionObserver' in window)) {
+    revealEls.forEach(function (el) { el.classList.add('in'); });
+  } else {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (en.isIntersecting) {
+          en.target.classList.add('in');
+          io.unobserve(en.target);
+        }
+      });
+    }, { threshold: 0.1, rootMargin: '0px 0px -6% 0px' });
+    revealEls.forEach(function (el) { io.observe(el); });
+  }
+
+  /* ================================================================
+     · 小标题逐字上浮
+
+     整块淡入看多了没味道，拆成单字依次上浮，视线会被带着从左往右读。
+     颜色不交给 background-clip:text（拆字后每个 span 自带 transform，
+     会建独立图层让裁剪失效，字直接看不见），改成 JS 在 #fff 和本节
+     强调色之间插值算每个字的纯色 —— 40px 的字逐字过渡，肉眼就是渐变。
+     ================================================================ */
+  (function splitHeads() {
+    var hs = [].slice.call(document.querySelectorAll('.sec-head h2'));
+    if (!hs.length) { return; }
+
+    function toRgb(str) {
+      str = (str || '').trim();
+      var m = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(str);
+      if (m) { return [parseInt(m[1] + m[1], 16), parseInt(m[2] + m[2], 16), parseInt(m[3] + m[3], 16)]; }
+      m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(str);
+      if (m) { return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)]; }
+      m = /^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(str);
+      if (m) { return [+m[1], +m[2], +m[3]]; }
+      return null;
+    }
+
+    hs.forEach(function (h) {
+      var txt = (h.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!txt || h.getAttribute('data-split')) { return; }
+
+      var ac = null;
+      try { ac = toRgb(getComputedStyle(h).getPropertyValue('--ac')); } catch (e) { ac = null; }
+      if (!ac) { ac = [56, 225, 255]; }
+
+      var n = txt.length, i, sp;
+      var frag = document.createDocumentFragment();
+
+      h.setAttribute('aria-label', txt);
+      h.setAttribute('data-split', '1');
+      for (i = 0; i < n; i++) {
+        var k = (n > 1) ? (i / (n - 1)) * 0.92 : 0;
+        sp = document.createElement('span');
+        sp.className = 'ch';
+        sp.setAttribute('aria-hidden', 'true');
+        sp.style.setProperty('--i', i);
+        sp.textContent = (txt.charAt(i) === ' ') ? '\u00a0' : txt.charAt(i);
+        sp.style.color = 'rgb(' + Math.round(255 + (ac[0] - 255) * k) + ',' +
+                                 Math.round(255 + (ac[1] - 255) * k) + ',' +
+                                 Math.round(255 + (ac[2] - 255) * k) + ')';
+        frag.appendChild(sp);
+      }
+      h.textContent = '';
+      h.appendChild(frag);
+    });
+  })();
+
+  /* ================================================================
+     四、数字滚动
+     ================================================================ */
+  /* 对比表里的整数也接进滚动计数：先把开头那段数字包成 span，
+     才能被下面的 IntersectionObserver 一起接管 */
+  (function wrapTableNums() {
+    var tds = document.querySelectorAll('#compare tbody td'), i;
+    for (i = 0; i < tds.length; i++) {
+      var td = tds[i], t = td.firstChild, m;
+      if (!t || t.nodeType !== 3) { continue; }
+      m = /^\d+/.exec(t.nodeValue);
+      if (!m) { continue; }
+      var num = m[0];
+      var rest = t.nodeValue.slice(num.length);
+      var sp = document.createElement('span');
+      sp.className = 'tnum';
+      sp.setAttribute('data-count', num);
+      sp.textContent = num;
+      /* 宽度按字符数锁死，否则 0 → 771 的过程中整张表会左右抖 */
+      sp.style.display = 'inline-block';
+      sp.style.minWidth = (num.length * 0.62) + 'em';
+      t.nodeValue = '';
+      td.insertBefore(sp, t);
+      if (rest) { td.insertBefore(document.createTextNode(rest), t); }
+    }
+  })();
+
+  function countUp(el) {
+    var target = parseInt(el.getAttribute('data-count'), 10) || 0;
+    if (reduce) { el.textContent = target; return; }
+    /* 目标是 0 的那个（0 编译警告）反过来从 9 掉下来：
+       0 → 0 滚起来什么也看不见，倒着掉才有「归零」的意思 */
+    var from = (target === 0) ? 9 : 0;
+    var dur  = (target === 0) ? 1150 : 1500;
+    var start = performance.now();
+    el.classList.add('counting');
+
+    function land() {
+      el.classList.remove('counting');
+      el.classList.add('pop');
+      setTimeout(function () { el.classList.remove('pop'); }, 720);
+    }
+    function step(t) {
+      if (window.__freeze) {
+        el.textContent = target;
+        el.classList.remove('counting');
+        el.classList.remove('pop');
+        return;
+      }
+      var p = Math.min(1, (t - start) / dur);
+      var e = 1 - Math.pow(1 - p, 3);
+      el.textContent = Math.round(from + (target - from) * e);
+      if (p < 1) { requestAnimationFrame(step); } else { land(); }
+    }
+    requestAnimationFrame(step);
+  }
+  var numEls = [].slice.call(document.querySelectorAll('[data-count]'));
+  if ('IntersectionObserver' in window) {
+    var io2 = new IntersectionObserver(function (es) {
+      es.forEach(function (en) {
+        if (en.isIntersecting) { countUp(en.target); io2.unobserve(en.target); }
+      });
+    }, { threshold: 0.6 });
+    numEls.forEach(function (el) { io2.observe(el); });
+  } else {
+    numEls.forEach(countUp);
+  }
+
+  /* ================================================================
+     五、打字机
+     ================================================================ */
+  var TYPER_LINES = [
+    '终端里的算法可视化实验室',
+    '纯 C 单文件 · 4887 行 · 零第三方依赖',
+    '四种搜索算法 · 256 色 · 三平台零警告'
+  ];
+  (function typer() {
+    var el = document.getElementById('typer');
+    if (!el) { return; }
+    if (reduce) { el.textContent = TYPER_LINES.join(' / '); return; }
+    var li = 0, ci = 0, del = false;
+    function tick() {
+      if (window.__freeze) { return; }
+      var s = TYPER_LINES[li];
+      if (!del) {
+        ci++;
+        el.textContent = s.slice(0, ci);
+        if (ci >= s.length) { del = true; setTimeout(tick, 1900); return; }
+        setTimeout(tick, 62);
+      } else {
+        ci -= 3;
+        if (ci <= 0) {
+          ci = 0; del = false; li = (li + 1) % TYPER_LINES.length;
+          setTimeout(tick, 320); return;
+        }
+        el.textContent = s.slice(0, ci);
+        setTimeout(tick, 22);
+      }
+    }
+    setTimeout(tick, 700);
+  })();
+
+  /* ================================================================
+     六、打印前定格
+     滚动的数字、打字机、柱状图宽度都靠 JS 跑，直接 Ctrl+P 会
+     截在中间值上，纸上就是错数字。这里在打印前把终态写死。
+     ================================================================ */
+  function finalizeForPrint() {
+    window.__freeze = true;
+    var els = [].slice.call(document.querySelectorAll('[data-count]')), i;
+    for (i = 0; i < els.length; i++) {
+      els[i].textContent = els[i].getAttribute('data-count');
+      els[i].classList.remove('counting');
+      els[i].classList.remove('pop');
+    }
+    var t = document.getElementById('typer');
+    if (t) {
+      t.textContent = '终端里的算法可视化实验室 · 纯 C 单文件 4887 行 · 四种搜索算法同屏对比';
+    }
+    if (window.__growBars) { window.__growBars(); }
+  }
+  window.addEventListener('beforeprint', finalizeForPrint);
+  if (window.matchMedia) {
+    var mqPrint = window.matchMedia('print');
+    if (mqPrint.addEventListener) {
+      mqPrint.addEventListener('change', function (e) { if (e.matches) { finalizeForPrint(); } });
+    }
+  }
+  window.__finalizeForPrint = finalizeForPrint;
+
+  /* ================================================================
+     七、导航高亮 + 进度条
+     ================================================================ */
+  var nav = document.getElementById('nav');
+  var prog = document.getElementById('progress');
+  var links = [].slice.call(document.querySelectorAll('.nav-links a'));
+  var targets = links.map(function (a) {
+    return document.querySelector(a.getAttribute('href'));
+  });
+
+  function onScroll() {
+    var y = window.scrollY || window.pageYOffset;
+    var h = document.documentElement.scrollHeight - window.innerHeight;
+    prog.style.width = (h > 0 ? (y / h) * 100 : 0) + '%';
+    nav.classList.toggle('solid', y > 40);
+
+    var best = -1, i, r;
+    for (i = 0; i < targets.length; i++) {
+      if (!targets[i]) { continue; }
+      r = targets[i].getBoundingClientRect();
+      if (r.top <= window.innerHeight * 0.38) { best = i; }
+    }
+    for (i = 0; i < links.length; i++) {
+      links[i].classList.toggle('on', i === best);
+    }
+  }
+  /* hero 视差：滚动时整块缓慢上移并淡出，比单纯让内容滚走更有纵深。
+     只动 transform / opacity，不改 top，避免每帧重排。 */
+  var heroInner = document.querySelector('.hero-inner');
+  var heroHint = document.querySelector('.scroll-hint');
+
+  function heroParallax() {
+    if (!heroInner || reduce) { return; }
+    var y = window.scrollY || window.pageYOffset;
+    var vh = window.innerHeight || 1;
+    if (y > vh * 1.1) { return; }
+    var p = Math.min(1, y / (vh * 0.9));
+    heroInner.style.transform = 'translateY(' + (y * 0.16).toFixed(1) +
+                                'px) scale(' + (1 - p * 0.05).toFixed(3) + ')';
+    heroInner.style.opacity = String(1 - p * 0.9);
+    if (heroHint) { heroHint.style.opacity = String(1 - Math.min(1, y / (vh * 0.35))); }
+  }
+
+  window.addEventListener('scroll', heroParallax, { passive: true });
+  heroParallax();
+
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+
+  /* ================================================================
+     八、柱状图
+     ================================================================ */
+  (function bars() {
+    var fills = [].slice.call(document.querySelectorAll('.bar-fill'));
+    if (!fills.length) { return; }
+    var max = 0;
+    fills.forEach(function (f) {
+      max = Math.max(max, parseFloat(f.getAttribute('data-v')));
+    });
+    function grow() {
+      fills.forEach(function (f) {
+        var v = parseFloat(f.getAttribute('data-v'));
+        f.style.width = (v / max * 100) + '%';
+      });
+    }
+    window.__growBars = grow;
+    if (reduce) { grow(); return; }
+    if ('IntersectionObserver' in window) {
+      var io3 = new IntersectionObserver(function (es) {
+        es.forEach(function (en) {
+          if (en.isIntersecting) { grow(); io3.disconnect(); }
+        });
+      }, { threshold: 0.4 });
+      io3.observe(document.getElementById('bars'));
+    } else { grow(); }
+  })();
+
+  /* ================================================================
+     九、四算法演示切换
+     四段视频各自独立，切换时只播当前那段，其余暂停并回到开头，
+     避免四个 video 同时解码把笔记本风扇拉满。
+     ================================================================ */
+  (function demos() {
+    var wrap = document.getElementById('demo');
+    if (!wrap) { return; }
+    var vids = [].slice.call(wrap.querySelectorAll('video[data-a]'));
+    var btns = [].slice.call(document.querySelectorAll('#algoSwitch button'));
+    var mask = document.getElementById('playMask');
+    var nameEl = document.getElementById('termName');
+    var expEl = document.getElementById('sExp');
+    var stepEl = document.getElementById('sStep');
+    var costEl = document.getElementById('sCost');
+    var poster = wrap.querySelector('.print-only');
+    var steps = [].slice.call(wrap.querySelectorAll('.steps li'));
+
+    /* 数据来自程序 --compare 的真实输出，与下方表格一致 */
+    var META = {
+      bfs:      { cn: '广度优先搜索', exp: 771, step: 85,  cost: 158 },
+      dfs:      { cn: '深度优先搜索', exp: 587, step: 253, cost: 530 },
+      dijkstra: { cn: '代价最短路',   exp: 762, step: 85,  cost: 148 },
+      astar:    { cn: '启发式搜索',   exp: 662, step: 85,  cost: 148 }
+    };
+    var current = 'bfs';
+
+    function play(v) {
+      if (!v) { return; }
+      if (mask) { mask.classList.add('hide'); }
+      var p = v.play();
+      if (p && p.catch) { p.catch(function () { if (mask) { mask.classList.remove('hide'); } }); }
+    }
+
+    function select(key, autoplay) {
+      var i, v, m;
+      current = key;
+      m = META[key];
+      for (i = 0; i < vids.length; i++) {
+        v = vids[i];
+        if (v.getAttribute('data-a') === key) {
+          v.classList.add('on');
+          v.currentTime = 0;
+          if (autoplay !== false) { play(v); }
+        } else {
+          v.classList.remove('on');
+          v.pause();
+        }
+      }
+      for (i = 0; i < btns.length; i++) {
+        btns[i].classList.toggle('on', btns[i].getAttribute('data-a') === key);
+      }
+      if (nameEl) {
+        nameEl.textContent = 'AlgoLab.exe — 14×26 — seed 7 — ' + key.toUpperCase();
+      }
+      if (m) {
+        if (expEl) { expEl.textContent = m.exp; }
+        if (stepEl) { stepEl.textContent = m.step; }
+        if (costEl) { costEl.textContent = m.cost; }
+      }
+      if (poster && m) {
+        poster.src = 'assets/poster-' + key + '.jpg';
+      }
+      setStep(0);
+      kick();
+    }
+
+    btns.forEach(function (b) {
+      b.addEventListener('click', function () {
+        select(this.getAttribute('data-a'), true);
+      });
+    });
+
+    if (mask) {
+      mask.addEventListener('click', function () {
+        var i, v;
+        for (i = 0; i < vids.length; i++) {
+          v = vids[i];
+          if (v.getAttribute('data-a') === current) { play(v); }
+        }
+      });
+    }
+
+    /* 进入视口自动播放当前算法；离开视口就把同步循环也停掉 */
+    if ('IntersectionObserver' in window && !reduce) {
+      var firstIn = true;
+      var io4 = new IntersectionObserver(function (es) {
+        es.forEach(function (en) {
+          visible = en.isIntersecting;
+          if (visible) {
+            if (firstIn) { firstIn = false; play(activeVideo()); }
+            syncNow();
+            kick();
+          }
+        });
+      }, { threshold: 0.25 });
+      io4.observe(wrap.querySelector('.term'));
+    } else {
+      visible = true;
+      if (!reduce) { syncNow(); kick(); }
+    }
+
+    /* ----------------------------------------------------------------
+       步骤跟着画面走
+
+       这四个时间点是逐帧量出来的：品红像素开始上涨＝路径从终点往回长，
+       纯白像素骤增＝通电闪白。四个算法差得很远 —— DFS 1.36 秒就开始
+       长路径，BFS 要等到 1.92 秒。原先用统一比例 0.2 / 0.62 / 0.86
+       换算，DFS 会整整晚 0.7 秒，屏幕上就是「画面演完了、步骤还在第
+       三点」。比例这条路走不通，只能每段各配一张绝对时间表。
+
+       驱动也从 timeupdate 换成 rAF：timeupdate 大约 250ms 才来一次，
+       本身就是 6 帧的抖动，暂停和拖动进度条还会错乱。
+       ---------------------------------------------------------------- */
+    var CHAPTERS = {
+      bfs:      [0, 0.42, 1.92, 2.52],
+      dfs:      [0, 0.42, 1.36, 2.44],
+      dijkstra: [0, 0.42, 1.84, 2.44],
+      astar:    [0, 0.42, 1.64, 2.28]
+    };
+    var rafId   = 0;
+    var visible = false;
+
+    function activeVideo() {
+      for (var i = 0; i < vids.length; i++) {
+        if (vids[i].classList.contains('on')) { return vids[i]; }
+      }
+      return null;
+    }
+    function setStep(idx) {
+      for (var i = 0; i < steps.length; i++) {
+        steps[i].classList.toggle('on', i === idx);
+      }
+    }
+    function syncNow() {
+      var v = activeVideo();
+      if (!v) { return; }
+      var t  = CHAPTERS[v.getAttribute('data-a')] || CHAPTERS.bfs;
+      var ct = v.currentTime, idx = 0, i;
+      for (i = t.length - 1; i >= 0; i--) {
+        if (ct >= t[i]) { idx = i; break; }
+      }
+      setStep(idx);
+    }
+    function tick() {
+      rafId = 0;
+      syncNow();
+      var v = activeVideo();
+      /* 暂停、走出视口就停掉这个循环，别让空转的回调一直占渲染帧 */
+      if (visible && v && !v.paused && !v.ended) {
+        rafId = requestAnimationFrame(tick);
+      }
+    }
+    function kick() {
+      if (!rafId && !reduce) { rafId = requestAnimationFrame(tick); }
+    }
+
+    vids.forEach(function (v) {
+      v.addEventListener('play', kick);
+      v.addEventListener('seeked', kick);
+      v.addEventListener('seeking', kick);
+      v.addEventListener('loadedmetadata', kick);
+      v.addEventListener('pause', function () { syncNow(); });
+    });
+
+    select('bfs', false);
+  })();
+
+  /* ================================================================
+     十、鼠标跟随光晕
+     一个半透明光斑跟着指针走，用 transform 而不是改 left/top，
+     只在 rAF 里写样式，滚动时不会有额外重排。
+     ================================================================ */
+  (function glow() {
+    var g = document.getElementById('cursorGlow');
+    if (!g || reduce) { return; }
+    if (window.matchMedia('(pointer: coarse)').matches) { return; }
+
+    var tx = 0, ty = 0, cx = 0, cy = 0, raf = 0, on = false;
+
+    function loop() {
+      cx += (tx - cx) * 0.14;
+      cy += (ty - cy) * 0.14;
+      g.style.transform = 'translate(' + cx + 'px,' + cy + 'px) translate(-50%,-50%)';
+      if (Math.abs(tx - cx) > 0.5 || Math.abs(ty - cy) > 0.5) {
+        raf = requestAnimationFrame(loop);
+      } else {
+        raf = 0;
+      }
+    }
+
+    document.addEventListener('mousemove', function (e) {
+      tx = e.clientX; ty = e.clientY;
+      if (!on) {
+        on = true;
+        cx = tx; cy = ty;
+        document.body.classList.add('pointer-on');
+      }
+      if (!raf) { raf = requestAnimationFrame(loop); }
+    }, { passive: true });
+
+    document.addEventListener('mouseleave', function () {
+      document.body.classList.remove('pointer-on');
+    });
+  })();
+
+  /* ================================================================
+     十一、卡片 3D 倾斜
+     指针位置换算成 rotateX / rotateY，最大 5 度——再大就晕了。
+     同时把指针坐标写进 --mx/--my，让高光跟着走。
+     ================================================================ */
+  (function tilt() {
+    if (reduce) { return; }
+    if (window.matchMedia('(pointer: coarse)').matches) { return; }
+    var els = [].slice.call(document.querySelectorAll('[data-tilt]'));
+    var MAX = 3.2;
+
+    els.forEach(function (el) {
+      el.addEventListener('mousemove', function (e) {
+        var r = el.getBoundingClientRect();
+        var px = (e.clientX - r.left) / r.width;
+        var py = (e.clientY - r.top) / r.height;
+        var ry = (px - 0.5) * MAX * 2;
+        var rx = -(py - 0.5) * MAX * 2;
+        el.style.transition = 'transform .12s ease-out';
+        el.style.transform = 'perspective(900px) rotateX(' + rx.toFixed(2) +
+                             'deg) rotateY(' + ry.toFixed(2) + 'deg)';
+        el.style.setProperty('--mx', (px * 100).toFixed(1) + '%');
+        el.style.setProperty('--my', (py * 100).toFixed(1) + '%');
+      });
+      el.addEventListener('mouseleave', function () {
+        el.style.transition = '';
+        el.style.transform = '';
+      });
+    });
+  })();
+
+  /* ================================================================
+     十二、大标题渐变随鼠标漂移
+     只改 background-position，不动文字颜色，background-clip 才不会被破坏。
+     ================================================================ */
+  (function titleFollow() {
+    var h = document.getElementById('bigTitle');
+    if (!h || reduce) { return; }
+    if (window.matchMedia('(pointer: coarse)').matches) { return; }
+
+    document.addEventListener('mousemove', function (e) {
+      var p = e.clientX / Math.max(1, window.innerWidth);
+      h.style.backgroundPosition = (25 + p * 50).toFixed(1) + '% 50%';
+    }, { passive: true });
+  })();
+
+  /* ================================================================
+     十三、背景数字雨
+     克制版：极低透明度的字符下落，形成「终端数据流」的底噪
+     ================================================================ */
+  (function rain() {
+    var cv = document.getElementById('rain');
+    if (!cv || reduce) { return; }
+    var ctx = cv.getContext('2d');
+    var chars = '01·+{}[]<>/*=;:$#';
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var W = 0, H = 0, cols = 0, drops = [], speed = [];
+    var font = 13 * dpr;
+
+    function resize() {
+      W = cv.width = Math.floor(window.innerWidth * dpr);
+      H = cv.height = Math.floor(window.innerHeight * dpr);
+      cv.style.width = window.innerWidth + 'px';
+      cv.style.height = window.innerHeight + 'px';
+      cols = Math.floor(W / (16 * dpr));
+      drops = [];
+      speed = [];
+      var i;
+      for (i = 0; i < cols; i++) {
+        drops.push(Math.random() * H);
+        speed.push((0.6 + Math.random() * 1.9) * dpr);
+      }
+      ctx.fillStyle = '#05070c';
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    var last = 0;
+    function draw(t) {
+      if (t - last < 42) { requestAnimationFrame(draw); return; }
+      last = t;
+      ctx.fillStyle = 'rgba(5,7,12,0.10)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.font = font + 'px ui-monospace, Consolas, monospace';
+      var i, x, y, ch;
+      for (i = 0; i < cols; i++) {
+        x = i * 16 * dpr + 4;
+        y = drops[i];
+        ch = chars.charAt((Math.random() * chars.length) | 0);
+        ctx.fillStyle = Math.random() < 0.06 ? 'rgba(56,225,255,0.30)' : 'rgba(96,140,190,0.13)';
+        ctx.fillText(ch, x, y);
+        drops[i] += speed[i] * 6;
+        if (drops[i] > H + 40) {
+          drops[i] = -Math.random() * 200;
+          speed[i] = (0.6 + Math.random() * 1.9) * dpr;
+        }
+      }
+      requestAnimationFrame(draw);
+    }
+
+    resize();
+    window.addEventListener('resize', resize);
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      requestAnimationFrame(draw);
+    }
+  })();
+
+})();
+</script>
+</body>
+</html>
+
